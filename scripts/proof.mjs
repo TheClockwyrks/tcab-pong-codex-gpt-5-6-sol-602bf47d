@@ -1,0 +1,35 @@
+import { chromium } from 'playwright';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+await mkdir('proof', { recursive: true });
+await rm('proof/video', { recursive: true, force: true });
+await mkdir('proof/video', { recursive: true });
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: 'proof/video', size: { width: 1280, height: 720 } } });
+const page = await context.newPage();
+const errors=[];
+page.on('console', m => { if(m.type()==='error') errors.push(m.text()) });
+page.on('pageerror', e => errors.push(e.message));
+await page.goto('http://localhost:4173', { waitUntil: 'networkidle' });
+await page.screenshot({ path: 'proof/title.png' });
+await page.evaluate(() => {
+  __carom.reset({seed:42}); __carom.startMatch('versus'); __carom.serve();
+  __carom.setPaddle('left',{cy:120,vy:0}); __carom.setPaddle('right',{cy:120,vy:0});
+  __carom.setBall(0,{x:850,y:120,vx:700,vy:25,spin:150}); __carom.setAutoStep(true);
+});
+await page.waitForTimeout(650);
+await page.screenshot({ path: 'proof/gameplay.png' });
+await page.waitForTimeout(3600);
+await page.evaluate(() => {
+  __carom.setAutoStep(false); __carom.setScore(10,3);
+  __carom.setBall(0,{x:1275,y:350,vx:900,vy:0,spin:0}); __carom.step(2);
+});
+await page.screenshot({ path: 'proof/game-over.png' });
+const snap=await page.evaluate(() => __carom.snapshot());
+if(snap.screen!=='matchover'||snap.winner!=='left') throw Error('match-over scenario failed');
+if(errors.length) throw Error(`Browser errors: ${errors.join('; ')}`);
+await context.close(); await browser.close();
+const [video] = (await readdir('proof/video')).filter(f=>f.endsWith('.webm'));
+if(!video) throw Error('video capture missing');
+await rename(`proof/video/${video}`, 'proof/rally.webm');
+await rm('proof/video', { recursive: true, force: true });
+console.log('Proof captured; final snapshot:', JSON.stringify(snap));
